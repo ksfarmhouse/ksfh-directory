@@ -10,6 +10,11 @@ const PADDING_X = 32;
 const PADDING_Y = 32;
 const PC_LABEL_W = 70; // gutter on the left for the pledge-class label
 const SOURCE_JOG = 30; // px below source where the horizontal connector runs
+// px above the target where the connector runs when it approaches from the
+// target side. Shorter than SOURCE_JOG on purpose: the stub dropping into the
+// child should read as a hook coming in from the side, not as a column drop
+// from whatever card happens to sit directly above the child.
+const TARGET_JOG = 20;
 
 type ProfileNode = {
   id: string;
@@ -319,8 +324,20 @@ function FamilyTreeChart({ profiles }: { profiles: ProfileNode[] }) {
     const multiRow = tgtRow - srcRow > 1;
     const targetBlocked = multiRow && columnCollides(x2, srcRow, tgtRow);
     const sourceBlocked = multiRow && columnCollides(x1, srcRow, tgtRow);
+
+    // If a card sits directly above the target, jogging near the source would
+    // run the long vertical down that card's column, and the edge reads as
+    // coming from *it* rather than from the real big brother. Jogging near the
+    // target instead keeps the long vertical under the actual parent and leaves
+    // only a short stub entering the child, clear of the card above it.
+    const targetShadowed = (cardsByRow.get(tgtRow - 1) ?? []).some(
+      (cx) => Math.abs(cx - x2) < COLLISION_PAD,
+    );
+
     const band: "source" | "target" =
-      multiRow && targetBlocked && !sourceBlocked ? "target" : "source";
+      !sourceBlocked && ((multiRow && targetBlocked) || targetShadowed)
+        ? "target"
+        : "source";
     routes.push({ e, x1, y1, x2, y2, sameX, band, srcRow, tgtRow });
   }
 
@@ -386,7 +403,7 @@ function FamilyTreeChart({ profiles }: { profiles: ProfileNode[] }) {
     const lane = laneByEdgeKey.get(key) ?? 0;
     const yJog =
       r.band === "target"
-        ? Math.max(r.y2 - SOURCE_JOG - lane * LANE_STEP, r.y1)
+        ? Math.max(r.y2 - TARGET_JOG - lane * LANE_STEP, r.y1)
         : Math.min(r.y1 + SOURCE_JOG + lane * LANE_STEP, r.y2);
     yJogByKey.set(key, yJog);
   }
