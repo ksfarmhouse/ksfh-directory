@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 
 import { EmploymentFields } from "@/components/EmploymentFields";
 import { PhoneInput } from "@/components/PhoneInput";
+import { StubClaimPicker } from "@/components/StubClaimPicker";
 import { fetchBigBrotherCandidates } from "@/lib/family";
 import { US_STATES } from "@/lib/states";
 import { createClient } from "@/lib/supabase/server";
@@ -43,18 +44,6 @@ export default async function NewProfilePage() {
     .order("full_name", { ascending: true });
   const stubs = stubsRaw ?? [];
 
-  const stubGroups: { name: string; brothers: typeof stubs }[] = [];
-  const stubGroupIndex = new Map<string, typeof stubs>();
-  for (const s of stubs) {
-    let bucket = stubGroupIndex.get(s.pledge_class);
-    if (!bucket) {
-      bucket = [];
-      stubGroupIndex.set(s.pledge_class, bucket);
-      stubGroups.push({ name: s.pledge_class, brothers: bucket });
-    }
-    bucket.push(s);
-  }
-
   return (
     <div className="max-w-2xl mx-auto px-4 py-10">
       <h1 className="text-2xl sm:text-3xl font-bold text-fh-green tracking-tight">
@@ -78,32 +67,8 @@ export default async function NewProfilePage() {
             it links your account to that profile so you don&apos;t end up with
             duplicates.
           </p>
-          <form action={claimStubProfile} className="flex flex-col sm:flex-row gap-2">
-            <select
-              name="stub_id"
-              required
-              defaultValue=""
-              className="flex-1 h-10 px-3 rounded-md border border-fh-gray/25 bg-white text-fh-green font-medium focus:border-fh-green focus:outline-none focus:ring-2 focus:ring-fh-gold/40"
-            >
-              <option value="" disabled>
-                Find your name…
-              </option>
-              {stubGroups.map((group) => (
-                <optgroup key={group.name} label={group.name}>
-                  {group.brothers.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.full_name}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
-            <button
-              type="submit"
-              className="h-10 px-5 rounded-md bg-fh-gold text-fh-green font-semibold hover:bg-fh-gold-700 transition"
-            >
-              Claim
-            </button>
+          <form action={claimStubProfile}>
+            <StubClaimPicker stubs={stubs} />
           </form>
         </section>
       )}

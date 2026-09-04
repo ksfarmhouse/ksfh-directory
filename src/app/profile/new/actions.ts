@@ -34,6 +34,11 @@ function nullable(value: FormDataEntryValue | null): string | null {
   return trimmed.length === 0 ? null : trimmed;
 }
 
+/** Case- and spacing-insensitive key for comparing two brothers' names. */
+function normalizeName(name: string): string {
+  return name.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
 function extFromMime(mime: string): string {
   if (mime === "image/jpeg") return "jpg";
   if (mime === "image/png") return "png";
@@ -99,6 +104,29 @@ export async function createOwnProfile(formData: FormData) {
     throw new Error("Full name and pledge class are required");
   }
 
+  // Someone already in the family tree who fills out this form instead of using
+  // the claim list ends up with a second profile, and their tree connections
+  // stay stranded on the unclaimed stub. Catch that here.
+  //
+  // Matched on name *and* pledge class, never name alone: brothers can share a
+  // name across classes, and claiming the wrong one would graft someone into
+  // another family. Same name + same class is effectively always the same man.
+  const { data: stubMatches } = await supabase
+    .from("profiles")
+    .select("id, full_name")
+    .is("user_id", null)
+    .eq("hidden", false)
+    .eq("pledge_class", pledgeClass);
+
+  const duplicates = (stubMatches ?? []).filter(
+    (s) => normalizeName(s.full_name) === normalizeName(fullName),
+  );
+  // Name is unique within a pledge class, so a single match is the same man —
+  // claim his stub instead of creating a second profile. More than one match
+  // shouldn't be possible; if it ever is, fall through and create a new profile
+  // rather than guess which family to graft him into.
+  const stubToClaim = duplicates.length === 1 ? duplicates[0].id : null;
+
   const relationshipRaw = nullable(formData.get("relationship_status"));
   const relationship =
     relationshipRaw &&
@@ -163,10 +191,7 @@ export async function createOwnProfile(formData: FormData) {
       ? (yearRaw as YearInSchool)
       : null;
 
-  const { data, error } = await supabase
-    .from("profiles")
-    .insert({
-      user_id: user.id,
+  const fields = {
       full_name: fullName,
       pledge_class: pledgeClass,
       employment_status: employmentStatus,
@@ -182,26 +207,68 @@ export async function createOwnProfile(formData: FormData) {
         nullable(formData.get("personal_email")) ?? user.email ?? null,
       home_address: nullable(formData.get("home_address")),
       birthday,
-      big_brother_id: bigBrotherId,
       relationship_status: relationship,
       partner_name: nullable(formData.get("partner_name")),
       avatar_path: avatarPath,
-      claimed_at: new Date().toISOString(),
-    })
-    .select("id")
-    .single();
+  };
 
-  if (error) {
-    console.error("[createOwnProfile] insert failed", {
-      userId: user.id,
-      pgCode: error.code,
-      pgMessage: error.message,
-      pgDetails: error.details,
-      pgHint: error.hint,
+  let data: { id: string } | null = null;
+  let error: { code?: string; message: string; details?: string | null; hint?: string | null } | null = null;
+
+  if (stubToClaim) {
+    // Attach the auth user to the stub first (SECURITY DEFINER RPC — RLS won't
+    // let us update a row whose user_id is still null), then write their
+    // details onto it. The stub's big_brother_id is preserved unless they
+    // picked one themselves, so their place in the tree survives the merge.
+    const { error: claimError } = await supabase.rpc("claim_stub_profile", {
+      stub_id: stubToClaim,
     });
-    throw new Error(error.message);
+    if (claimError) {
+      console.error("[createOwnProfile] auto-claim failed", {
+        userId: user.id,
+        stubToClaim,
+        claimError,
+      });
+      throw new Error(claimError.message);
+    }
+    const merged = bigBrotherId ? { ...fields, big_brother_id: bigBrotherId } : fields;
+    const res = await supabase
+      .from("profiles")
+      .update(merged)
+      .eq("id", stubToClaim)
+      .select("id")
+      .single();
+    data = res.data;
+    error = res.error;
+  } else {
+    const res = await supabase
+      .from("profiles")
+      .insert({
+        ...fields,
+        user_id: user.id,
+        big_brother_id: bigBrotherId,
+        claimed_at: new Date().toISOString(),
+      })
+      .select("id")
+      .single();
+    data = res.data;
+    error = res.error;
+  }
+
+  if (error || !data) {
+    console.error("[createOwnProfile] save failed", {
+      userId: user.id,
+      mergedIntoStub: stubToClaim,
+      pgCode: error?.code,
+      pgMessage: error?.message,
+      pgDetails: error?.details,
+      pgHint: error?.hint,
+    });
+    throw new Error(error?.message ?? "Could not save your profile");
   }
 
   revalidatePath("/directory");
+  // The tree changes shape when a stub becomes a claimed profile.
+  if (stubToClaim) revalidatePath("/family-tree");
   redirect(`/profile/${data.id}`);
 }
