@@ -15,6 +15,9 @@ const SOURCE_JOG = 30; // px below source where the horizontal connector runs
 // child should read as a hook coming in from the side, not as a column drop
 // from whatever card happens to sit directly above the child.
 const TARGET_JOG = 20;
+// Sideways shift of an edge's arrival point when another card sits directly
+// above the child, so the incoming line can't be mistaken for that card's.
+const ENTRY_NUDGE = 22;
 
 type ProfileNode = {
   id: string;
@@ -338,7 +341,20 @@ function FamilyTreeChart({ profiles }: { profiles: ProfileNode[] }) {
       !sourceBlocked && ((multiRow && targetBlocked) || targetShadowed)
         ? "target"
         : "source";
-    routes.push({ e, x1, y1, x2, y2, sameX, band, srcRow, tgtRow });
+
+    // Shortening the drop isn't enough on its own: it still lands on the same
+    // column as the card above, and that card's own outgoing stub continues the
+    // line upward, so the two read as one stroke running from the wrong man.
+    // Nudge the arrival sideways instead. Two lines 22px apart are obviously
+    // two lines, and the arrow still lands well inside the child's card
+    // (NODE_W / 2 = 75). Nudged toward the parent so the edge arrives from the
+    // side it travelled from.
+    const entryX =
+      !sameX && targetShadowed
+        ? x2 + (x1 < x2 ? -ENTRY_NUDGE : ENTRY_NUDGE)
+        : x2;
+
+    routes.push({ e, x1, y1, x2: entryX, y2, sameX, band, srcRow, tgtRow });
   }
 
   const LANE_STEP = 10;
