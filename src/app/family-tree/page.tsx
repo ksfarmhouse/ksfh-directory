@@ -343,7 +343,10 @@ function FamilyTreeChart({ profiles }: { profiles: ProfileNode[] }) {
 
   const LANE_STEP = 10;
   const LANE_GAP = 4; // horizontal padding between two parents' jogs in the same lane
-  const CORNER_R = 8; // corner radius for rounded edge turns
+  // Corner radius for edge turns. Deliberately small: these are orthogonal
+  // routing lines, and a wide fillet reads as a swoop rather than a turn. Set
+  // to 0 for perfectly square corners.
+  const CORNER_R = 3;
   const BRIDGE_R = 4; // half-width of the "jump-over" bump on edge crossings
 
   const laneByEdgeKey = new Map<string, number>();
@@ -473,7 +476,13 @@ function FamilyTreeChart({ profiles }: { profiles: ProfileNode[] }) {
       return `M ${x1} ${y1} L ${x1} ${yJog} L ${x2} ${yJog} L ${x2} ${y2}`;
     }
     const goingRight = x2 > x1;
+    // Sweep for the second corner, where the horizontal turns back down.
     const sweep = goingRight ? 1 : 0;
+    // The first corner turns the opposite way round (vertical -> horizontal),
+    // so it needs the opposite sweep. Using `sweep` for both put the arc's
+    // centre on the corner point itself, which bulges the curve away from the
+    // corner and leaves a visible kink where it meets each straight segment.
+    const sweepIn = goingRight ? 0 : 1;
     const dx = goingRight ? r : -r;
     const hStart = x1 + dx;
     const hEnd = x2 - dx;
@@ -486,7 +495,7 @@ function FamilyTreeChart({ profiles }: { profiles: ProfileNode[] }) {
     const parts: string[] = [
       `M ${x1} ${y1}`,
       `L ${x1} ${yJog - r}`,
-      `A ${r} ${r} 0 0 ${sweep} ${hStart} ${yJog}`,
+      `A ${r} ${r} 0 0 ${sweepIn} ${hStart} ${yJog}`,
     ];
     for (const cx of valid) {
       const before = goingRight ? cx - BRIDGE_R : cx + BRIDGE_R;
