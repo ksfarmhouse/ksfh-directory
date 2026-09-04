@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 
 import { sendBroadcast, type BroadcastResult } from "@/lib/email";
+import { pledgeClassDisplayOrder } from "@/lib/pledge-class";
 import { isValidStateCode } from "@/lib/states";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -18,7 +19,11 @@ export async function createPledgeClass(formData: FormData) {
   if (!name) throw new Error("Name is required");
 
   const supabase = await createClient();
-  const { error } = await supabase.from("pledge_classes").insert({ name });
+  // display_order drives the newest-first ordering everywhere; without it the
+  // row would default to 0 and sort above every existing class.
+  const { error } = await supabase
+    .from("pledge_classes")
+    .insert({ name, display_order: pledgeClassDisplayOrder(name) });
   if (error) throw new Error(error.message);
 
   revalidatePath("/admin");

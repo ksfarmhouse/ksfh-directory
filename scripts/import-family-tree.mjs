@@ -149,6 +149,26 @@ out.push("");
 out.push("end $$;");
 out.push("");
 
+// Any pledge class created above lands on the column default (0), which would
+// sort it above every existing class. Re-apply the ordering rule from
+// migration 0017 so imported classes slot in chronologically.
+out.push("-- Re-apply pledge class ordering (see 0017_pledge_classes_back_to_1950.sql).");
+out.push("with parsed as (");
+// Plain SQL here (outside the dollar-quoted block above), so one doubled
+// apostrophe is all that's needed to match the `PC '` name prefix.
+out.push("  select name, regexp_match(name, '^PC ''(\\d{2})(?:\\.(\\d+))?$') as m");
+out.push("  from public.pledge_classes");
+out.push(")");
+out.push("update public.pledge_classes pc");
+out.push("set display_order = case");
+out.push("  when p.m is null then 99999");
+out.push("  else (2100 - ((case when (p.m[1])::int <= 40 then 2000 else 1900 end) + (p.m[1])::int)) * 100");
+out.push("       - coalesce((p.m[2])::int, 0)");
+out.push("end");
+out.push("from parsed p");
+out.push("where pc.name = p.name;");
+out.push("");
+
 console.log(out.join("\n"));
 
 // ---------- helpers ----------

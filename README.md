@@ -115,6 +115,7 @@ src/
     profile/[id]/page.tsx          # view profile
     profile/[id]/edit/page.tsx     # edit (owner or admin)
     admin/page.tsx                 # admin dashboard
+    api/keepalive/route.ts         # nightly cron ping so Supabase never pauses
   components/
     NavBar.tsx
     Footer.tsx
@@ -125,13 +126,16 @@ src/
       client.ts                    # browser client
       server.ts                    # RSC / server action client
       middleware.ts                # session refresh + auth gate
-  middleware.ts                    # routes through lib/supabase/middleware
+  proxy.ts                         # routes through lib/supabase/middleware
+                                   # (Next 16 renamed `middleware` -> `proxy`)
 
 supabase/
   migrations/
     0001_init.sql                  # base schema, RLS, is_admin helper
     0002_pledge_classes_and_self_profile.sql
     0003_remove_claim_flow.sql
+    ...                            # 0004-0016, run in order
+    0017_pledge_classes_back_to_1950.sql  # seeds PC '50..present, sets display_order
   seed.sql                         # empty (no bulk seed)
 ```
 
@@ -139,6 +143,29 @@ supabase/
 
 1. Push this repo to GitHub.
 2. Import to Vercel.
-3. Add env vars: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `NEXT_PUBLIC_SITE_URL` (your Vercel URL).
+3. Add env vars: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `NEXT_PUBLIC_SITE_URL` (your Vercel URL), `SUPABASE_SERVICE_ROLE_KEY`, and `CRON_SECRET` (see below).
 4. In Supabase **Authentication → URL Configuration**, add the production URL + `/auth/callback` to **Redirect URLs**.
 5. In Google Cloud Console, add the production URL to **Authorized JavaScript origins** if needed.
+
+## Keeping Supabase awake
+
+Supabase pauses free-tier projects after about 7 days of inactivity, and a
+paused project takes the whole site down — `proxy.ts` calls Supabase on every
+request, so an unresponsive database surfaces as a `MIDDLEWARE_INVOCATION_TIMEOUT`
+504 rather than a friendly error.
+
+[`vercel.json`](vercel.json) registers a nightly cron (08:00 UTC ≈ 3am Central)
+that calls [`/api/keepalive`](src/app/api/keepalive/route.ts), which runs one
+trivial query against `pledge_classes`. That counts as activity, so the project
+never reaches the idle threshold.
+
+- Set a `CRON_SECRET` env var in Vercel to any random string. Vercel then sends
+  it as `Authorization: Bearer <secret>` on cron invocations, and the route
+  rejects anything else. Without it the route still works, but is unguarded.
+- The route is excluded from the auth gate in `src/proxy.ts` — the cron request
+  has no session cookie and would otherwise be redirected to `/login`.
+- Hitting it by hand (with the bearer token) is a quick health check; it returns
+  the pledge class count and the query time.
+
+> A keepalive prevents pausing, it can't undo it. If the project is already
+> paused, restore it from the Supabase dashboard first.
