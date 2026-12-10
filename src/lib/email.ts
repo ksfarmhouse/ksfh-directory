@@ -9,6 +9,9 @@ const SITE_URL = (
 
 const FROM = process.env.RESEND_FROM || "KSFH Alumni <onboarding@resend.dev>";
 
+// The chapter's inbox: gets sign-up alerts and broadcast test sends.
+export const CHAPTER_EMAIL = "ksfarmhouse@gmail.com";
+
 function escapeHtml(str: string): string {
   return str
     .replace(/&/g, "&amp;")
@@ -18,9 +21,23 @@ function escapeHtml(str: string): string {
     .replace(/'/g, "&#39;");
 }
 
-// Wrap plain text typed by the admin in a branded HTML email. Paragraphs are
-// split on blank lines; single newlines render as <br>.
-function renderBroadcastHtml(subject: string, body: string): string {
+type EmailLink = { label: string; url: string };
+
+const DIRECTORY_LINK: EmailLink = {
+  label: "Open the Kansas State FarmHouse Directory",
+  url: `${SITE_URL}/directory`,
+};
+
+const ALUMNI_FOOTER = "You're receiving this because you're part of the K-State FarmHouse alumni network.";
+
+// Wrap plain text in a branded HTML email. Paragraphs are split on blank
+// lines; single newlines render as <br>.
+function renderBrandedHtml(
+  subject: string,
+  body: string,
+  link: EmailLink = DIRECTORY_LINK,
+  footer: string = ALUMNI_FOOTER,
+): string {
   const paragraphs = body
     .split(/\r?\n\r?\n+/)
     .filter((p) => p.trim().length > 0)
@@ -62,12 +79,12 @@ function renderBroadcastHtml(subject: string, body: string): string {
         </tr>
         <tr>
           <td style="padding:0 28px 32px 28px;background:#ffffff;">
-            <a href="${directoryUrl}" style="display:inline-block;background:#006938;color:#ffffff;text-decoration:none;font-weight:600;font-size:14px;padding:10px 20px;border-radius:6px;">Open the Kansas State FarmHouse Directory</a>
+            <a href="${link.url}" style="display:inline-block;background:#006938;color:#ffffff;text-decoration:none;font-weight:600;font-size:14px;padding:10px 20px;border-radius:6px;">${escapeHtml(link.label)}</a>
           </td>
         </tr>
         <tr>
           <td style="background:#f4f4f4;padding:18px 28px;text-align:center;font-size:11px;color:#54575a;line-height:1.5;border-top:1px solid #e4e4e4;">
-            You're receiving this because you're part of the K-State FarmHouse alumni network.<br>
+            ${escapeHtml(footer)}<br>
             <a href="${directoryUrl}" style="color:#006938;text-decoration:underline;">${directoryUrl.replace(/^https?:\/\//, "")}</a>
           </td>
         </tr>
@@ -117,7 +134,7 @@ export async function sendBroadcast(args: {
     return { ok: false, error: "No recipients to send to" };
   }
 
-  const html = renderBroadcastHtml(subject, body);
+  const html = renderBrandedHtml(subject, body);
   const text = renderBroadcastText(subject, body);
 
   // Resend's batch endpoint accepts up to 100 messages per call. Each entry
@@ -151,4 +168,46 @@ export async function sendBroadcast(args: {
     failed,
     skipped: args.recipients.length - recipients.length,
   };
+}
+
+/// <summary>
+/// Emails the chapter inbox that someone new signed in and is waiting for approval.
+/// </summary>
+/// <param name="args">Who signed up.</param>
+/// <returns>True if the email went out.</returns>
+export async function sendSignupAlert(args: {
+  fullName: string;
+  pledgeClass: string;
+  signInEmail: string | null;
+  claimedFromTree: boolean;
+}): Promise<boolean> {
+  if (!resend) return false;
+
+  // The name is typed by a stranger, so keep it on one line in the subject.
+  const name = args.fullName.replace(/\s+/g, " ").trim();
+  const subject = `New directory sign-up: ${name}`;
+  const body = [
+    `${name} (${args.pledgeClass}) just signed in to the directory and is waiting for your approval.`,
+    `Google account: ${args.signInEmail ?? "unknown"}\n` +
+      (args.claimedFromTree
+        ? "They claimed an existing family-tree profile."
+        : "They made a new profile."),
+    "Approve or deny them on the Admin page. Until then they can't see anyone's information.",
+  ].join("\n\n");
+
+  const adminLink: EmailLink = { label: "Open the Admin page", url: `${SITE_URL}/admin` };
+
+  const { error } = await resend.emails.send({
+    from: FROM,
+    to: [CHAPTER_EMAIL],
+    subject,
+    html: renderBrandedHtml(subject, body, adminLink, "This goes to the chapter email whenever someone new signs in."),
+    text: `${subject}\n\n${body}\n\n${adminLink.url}\n`,
+  });
+  if (error) {
+    console.error("[sendSignupAlert] send failed", error);
+    return false;
+  }
+
+  return true;
 }

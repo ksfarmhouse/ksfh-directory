@@ -2,7 +2,9 @@
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 
+import { alertAdminsOfSignup } from "@/lib/signup-alert";
 import { isValidStateCode } from "@/lib/states";
 import { createClient } from "@/lib/supabase/server";
 import type {
@@ -32,11 +34,6 @@ function nullable(value: FormDataEntryValue | null): string | null {
   if (typeof value !== "string") return null;
   const trimmed = value.trim();
   return trimmed.length === 0 ? null : trimmed;
-}
-
-/** Case- and spacing-insensitive key for comparing two brothers' names. */
-function normalizeName(name: string): string {
-  return name.trim().replace(/\s+/g, " ").toLowerCase();
 }
 
 function extFromMime(mime: string): string {
@@ -76,6 +73,8 @@ export async function claimStubProfile(formData: FormData) {
 
   revalidatePath("/directory");
   revalidatePath("/family-tree");
+  // Email the admins once the page has been sent, so the new brother doesn't wait on it.
+  after(() => alertAdminsOfSignup(data));
   redirect(`/profile/${data}/edit`);
 }
 
@@ -111,21 +110,13 @@ export async function createOwnProfile(formData: FormData) {
   // Matched on name *and* pledge class, never name alone: brothers can share a
   // name across classes, and claiming the wrong one would graft someone into
   // another family. Same name + same class is effectively always the same man.
-  const { data: stubMatches } = await supabase
-    .from("profiles")
-    .select("id, full_name")
-    .is("user_id", null)
-    .eq("hidden", false)
-    .eq("pledge_class", pledgeClass);
-
-  const duplicates = (stubMatches ?? []).filter(
-    (s) => normalizeName(s.full_name) === normalizeName(fullName),
-  );
-  // Name is unique within a pledge class, so a single match is the same man —
-  // claim his stub instead of creating a second profile. More than one match
-  // shouldn't be possible; if it ever is, fall through and create a new profile
-  // rather than guess which family to graft him into.
-  const stubToClaim = duplicates.length === 1 ? duplicates[0].id : null;
+  //
+  // The RPC returns his stub only when exactly one matches (case and spacing
+  // ignored). It's an RPC because pending brothers can't list other profiles.
+  const { data: stubToClaim } = await supabase.rpc("find_unclaimed_stub", {
+    p_full_name: fullName,
+    p_pledge_class: pledgeClass,
+  });
 
   const relationshipRaw = nullable(formData.get("relationship_status"));
   const relationship =
@@ -270,5 +261,7 @@ export async function createOwnProfile(formData: FormData) {
   revalidatePath("/directory");
   // The tree changes shape when a stub becomes a claimed profile.
   if (stubToClaim) revalidatePath("/family-tree");
-  redirect(`/profile/${data.id}`);
+  const profileId = data.id;
+  after(() => alertAdminsOfSignup(profileId));
+  redirect(`/profile/${profileId}`);
 }

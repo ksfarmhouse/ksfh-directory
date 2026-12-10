@@ -5,7 +5,9 @@ import { createClient } from "@/lib/supabase/server";
 export async function GET(request: NextRequest) {
   const { searchParams, origin } = new URL(request.url);
   const code = searchParams.get("code");
-  const next = searchParams.get("next") ?? "/directory";
+  // Only same-site paths like "/directory", never "//evil.com" or "@evil.com".
+  const nextParam = searchParams.get("next") ?? "";
+  const next = /^\/(?![/\\])/.test(nextParam) ? nextParam : "/directory";
 
   if (code) {
     const supabase = await createClient();

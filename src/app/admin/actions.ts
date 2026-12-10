@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 
-import { sendBroadcast, type BroadcastResult } from "@/lib/email";
+import { CHAPTER_EMAIL, sendBroadcast, type BroadcastResult } from "@/lib/email";
 import { pledgeClassDisplayOrder } from "@/lib/pledge-class";
 import { isValidStateCode } from "@/lib/states";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -12,6 +12,31 @@ function nullable(value: FormDataEntryValue | null): string | null {
   if (typeof value !== "string") return null;
   const trimmed = value.trim();
   return trimmed.length === 0 ? null : trimmed;
+}
+
+/// <summary>
+/// Approves or denies a pending sign-in. The RPC checks that the caller is an admin.
+/// </summary>
+/// <param name="formData">The form, carrying profile_id.</param>
+/// <param name="rpc">Which decision to make.</param>
+async function decideMember(formData: FormData, rpc: "approve_member" | "deny_member") {
+  const profileId = nullable(formData.get("profile_id"));
+  if (!profileId) throw new Error("Missing profile");
+
+  const supabase = await createClient();
+  const { error } = await supabase.rpc(rpc, { p_profile_id: profileId });
+  if (error) throw new Error(error.message);
+
+  revalidatePath("/admin");
+  revalidatePath("/directory");
+}
+
+export async function approveMember(formData: FormData) {
+  await decideMember(formData, "approve_member");
+}
+
+export async function denyMember(formData: FormData) {
+  await decideMember(formData, "deny_member");
 }
 
 export async function createPledgeClass(formData: FormData) {
@@ -79,7 +104,6 @@ export async function createProfile(formData: FormData) {
   revalidatePath("/directory");
 }
 
-const TEST_RECIPIENT = "ksfarmhouse@gmail.com";
 
 export async function sendBroadcastEmail(
   _prev: BroadcastResult | null,
@@ -106,10 +130,19 @@ export async function sendBroadcastEmail(
   const mode = nullable(formData.get("mode"));
   let recipients: string[];
   if (mode === "test") {
-    recipients = [TEST_RECIPIENT];
+    recipients = [CHAPTER_EMAIL];
   } else {
-    // Page through auth.users with the service role to collect every email.
+    // Only approved members, so a pending or denied sign-in never gets mail.
     const admin = createAdminClient();
+    const { data: members, error: membersError } = await admin
+      .from("profiles")
+      .select("user_id")
+      .eq("approved", true)
+      .not("user_id", "is", null);
+    if (membersError) return { ok: false, error: membersError.message };
+    const memberIds = new Set(members.map((m) => m.user_id));
+
+    // Page through auth.users with the service role to collect their emails.
     recipients = [];
     for (let page = 1; page <= 50; page++) {
       const { data, error } = await admin.auth.admin.listUsers({
@@ -118,7 +151,7 @@ export async function sendBroadcastEmail(
       });
       if (error) return { ok: false, error: error.message };
       for (const u of data.users) {
-        if (u.email) recipients.push(u.email);
+        if (u.email && memberIds.has(u.id)) recipients.push(u.email);
       }
       if (data.users.length < 200) break;
     }

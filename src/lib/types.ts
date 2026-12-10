@@ -28,6 +28,8 @@ export type Profile = {
   relationship_status: RelationshipStatus | null;
   partner_name: string | null;
   is_admin: boolean;
+  approved: boolean;
+  claimed_from_tree: boolean;
   hidden: boolean;
   avatar_path: string | null;
   birthday: string | null;
@@ -56,6 +58,8 @@ export type ProfileInsert = {
   relationship_status?: RelationshipStatus | null;
   partner_name?: string | null;
   is_admin?: boolean;
+  approved?: boolean;
+  claimed_from_tree?: boolean;
   hidden?: boolean;
   avatar_path?: string | null;
   birthday?: string | null;
@@ -108,6 +112,22 @@ export type Database = {
       claim_stub_profile: {
         Args: { stub_id: string };
         Returns: string;
+      };
+      is_member: {
+        Args: { uid: string };
+        Returns: boolean;
+      };
+      find_unclaimed_stub: {
+        Args: { p_full_name: string; p_pledge_class: string };
+        Returns: string | null;
+      };
+      approve_member: {
+        Args: { p_profile_id: string };
+        Returns: undefined;
+      };
+      deny_member: {
+        Args: { p_profile_id: string };
+        Returns: undefined;
       };
     };
     Enums: Record<string, never>;

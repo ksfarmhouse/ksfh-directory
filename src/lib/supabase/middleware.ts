@@ -9,6 +9,9 @@ const PUBLIC_PATHS = ["/login", "/auth/callback", "/auth/signout"];
 // to the PUBLIC_PATHS above). Anything else redirects them to /profile/new.
 const ONBOARDING_EXEMPT = ["/profile/new", "/auth"];
 
+// Brothers an admin hasn't approved yet may only visit these.
+const PENDING_EXEMPT = ["/pending", "/auth"];
+
 export async function updateSession(request: NextRequest) {
   let supabaseResponse = NextResponse.next({ request });
 
@@ -55,12 +58,20 @@ export async function updateSession(request: NextRequest) {
   ) {
     const { data: profile } = await supabase
       .from("profiles")
-      .select("id")
+      .select("id, approved")
       .eq("user_id", user.id)
       .maybeSingle();
     if (!profile) {
       const url = request.nextUrl.clone();
       url.pathname = "/profile/new";
+      url.search = "";
+      return NextResponse.redirect(url);
+    }
+
+    // Pending brothers wait on /pending. RLS hides everyone else from them anyway.
+    if (!profile.approved && !PENDING_EXEMPT.some((p) => pathname.startsWith(p))) {
+      const url = request.nextUrl.clone();
+      url.pathname = "/pending";
       url.search = "";
       return NextResponse.redirect(url);
     }
