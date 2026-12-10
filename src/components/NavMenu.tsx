@@ -7,9 +7,27 @@ import { useEffect, useState } from "react";
 type NavMenuProps = {
   isAuthed: boolean;
   isAdmin: boolean;
+  pendingCount: number;
 };
 
-export function NavMenu({ isAuthed, isAdmin }: NavMenuProps) {
+/// <summary>
+/// Red badge with how many sign-ins are waiting for approval. Hidden at zero.
+/// </summary>
+/// <param name="count">How many are waiting.</param>
+function PendingBadge({ count }: { count: number }) {
+  if (count === 0) return null;
+
+  return (
+    <span
+      className="ml-1.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-red-600 px-1.5 text-xs font-bold leading-none text-white"
+      aria-label={`${count} waiting for approval`}
+    >
+      {count > 99 ? "99+" : count}
+    </span>
+  );
+}
+
+export function NavMenu({ isAuthed, isAdmin, pendingCount }: NavMenuProps) {
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
 
@@ -39,8 +57,12 @@ export function NavMenu({ isAuthed, isAdmin }: NavMenuProps) {
               My Profile
             </Link>
             {isAdmin && (
-              <Link href="/admin" className="hover:text-fh-gold transition">
+              <Link
+                href="/admin"
+                className="inline-flex items-center hover:text-fh-gold transition"
+              >
                 Admin
+                <PendingBadge count={pendingCount} />
               </Link>
             )}
             <form action="/auth/signout" method="post">
@@ -63,10 +85,17 @@ export function NavMenu({ isAuthed, isAdmin }: NavMenuProps) {
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className="sm:hidden p-2 -mr-2 text-white"
+        className="sm:hidden relative p-2 -mr-2 text-white"
         aria-label={open ? "Close menu" : "Open menu"}
         aria-expanded={open}
       >
+        {/* Tells an admin on a phone that someone is waiting, without opening the menu. */}
+        {isAdmin && pendingCount > 0 && !open && (
+          <span
+            className="absolute top-1.5 right-1 h-2.5 w-2.5 rounded-full bg-red-600 ring-2 ring-fh-green"
+            aria-hidden="true"
+          />
+        )}
         {open ? (
           <svg
             width="24"
@@ -127,9 +156,10 @@ export function NavMenu({ isAuthed, isAdmin }: NavMenuProps) {
                   <Link
                     href="/admin"
                     onClick={close}
-                    className="block py-3 hover:text-fh-gold transition border-t border-white/10"
+                    className="flex items-center py-3 hover:text-fh-gold transition border-t border-white/10"
                   >
                     Admin
+                    <PendingBadge count={pendingCount} />
                   </Link>
                 )}
                 <form

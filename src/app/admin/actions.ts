@@ -27,8 +27,8 @@ async function decideMember(formData: FormData, rpc: "approve_member" | "deny_me
   const { error } = await supabase.rpc(rpc, { p_profile_id: profileId });
   if (error) throw new Error(error.message);
 
-  revalidatePath("/admin");
-  revalidatePath("/directory");
+  // The whole layout, so the Admin badge count updates too.
+  revalidatePath("/", "layout");
 }
 
 export async function approveMember(formData: FormData) {

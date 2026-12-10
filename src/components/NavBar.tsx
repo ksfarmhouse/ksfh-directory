@@ -20,6 +20,17 @@ export async function NavBar() {
     isAdmin = data?.is_admin ?? false;
   }
 
+  // Sign-ins waiting on an admin, for the red badge on the Admin link.
+  let pendingCount = 0;
+  if (isAdmin) {
+    const { count } = await supabase
+      .from("profiles")
+      .select("id", { count: "exact", head: true })
+      .eq("approved", false)
+      .not("user_id", "is", null);
+    pendingCount = count ?? 0;
+  }
+
   return (
     <header className="bg-fh-green text-white relative">
       <div className="border-b-4 border-fh-gold">
@@ -35,7 +46,7 @@ export async function NavBar() {
               </span>
             </div>
           </Link>
-          <NavMenu isAuthed={!!user} isAdmin={isAdmin} />
+          <NavMenu isAuthed={!!user} isAdmin={isAdmin} pendingCount={pendingCount} />
         </nav>
       </div>
     </header>
